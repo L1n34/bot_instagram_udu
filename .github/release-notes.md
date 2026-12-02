@@ -1,8 +1,11 @@
-Corretto il motivo per cui "Chi mi ha scritto in Direct" trovava sempre 0 conversazioni: verificato
-dal vivo che le righe della lista chat di Instagram non usano link cliccabili normali, ma un
-meccanismo diverso (gestito internamente dal sito) che non si può più agganciare nello stesso modo.
-Ora la lettura legge i nomi mostrati a schermo e apre la chat cliccando sul nome, come farebbe una
-persona. La lettura dei follower era già corretta dalla 1.1.0.
+Corretto un altro bug trovato verificando dal vivo: "Tutti i follower" si bloccava sulla pagina
+"Modifica profilo" invece di proseguire sul profilo vero e proprio. Instagram ha cambiato quella
+pagina e non espone più lo username come prima; ora viene letto da un punto più affidabile (il
+link al proprio profilo sempre visibile in alto a sinistra).
+
+Include anche il fix della 1.1.1: "Chi mi ha scritto in Direct" trovava sempre 0 conversazioni
+perché le righe della lista chat non usano link cliccabili normali. Ora la lettura legge i nomi
+mostrati a schermo e apre la chat cliccando sul nome, come farebbe una persona.
 
 Scarica qui sotto, sotto **Assets**, il file per il tuo computer.
 

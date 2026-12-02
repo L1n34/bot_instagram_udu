@@ -243,16 +243,23 @@ class Bot {
     const ig = this.ig;
     this.log('info', 'Apro il profilo per leggere i follower...');
 
-    // La pagina "Modifica profilo" espone sempre lo username dell'account loggato nell'URL
-    // dopo il redirect: da li' costruisco il link diretto al profilo, piu' affidabile di un click
-    // su un'icona che cambia aria-label/posizione tra una versione e l'altra di Instagram.
+    // Lo username dell'account loggato si legge dal link al proprio profilo in alto a sinistra
+    // (es. "/_l1n34/"): e' un <a href> reale, verificato dal vivo. La pagina "Modifica profilo"
+    // (/accounts/edit/) NON espone piu' un campo input con lo username (Instagram l'ha
+    // ridisegnata), quindi non viene piu' usata.
     let username = '';
     try {
-      await ig.goto('https://www.instagram.com/accounts/edit/', { waitUntil: 'domcontentloaded', timeout: 15000 });
-      await this.sleep(rnd(700, 1200));
-      username = await ig.locator('input[name="username"]').first().inputValue({ timeout: 4000 }).catch(() => '');
+      if (!/instagram\.com/.test(ig.url())) {
+        await ig.goto('https://www.instagram.com/direct/inbox/', { waitUntil: 'domcontentloaded', timeout: 15000 });
+        await this.sleep(rnd(700, 1200));
+      }
+      const linkProfilo = ig.locator('a[href^="/"][role="link"]').filter({ hasNot: ig.locator('svg') }).first();
+      await linkProfilo.waitFor({ state: 'attached', timeout: 4000 }).catch(() => {});
+      const link = await linkProfilo.getAttribute('href').catch(() => null);
+      const m = link && link.match(/^\/([^/]+)\/?$/);
+      username = m ? m[1] : '';
     } catch (e) {
-      this.log('warn', 'Non sono riuscito ad aprire "Modifica profilo": ' + e.message);
+      this.log('warn', 'Non sono riuscito a leggere lo username dell\'account: ' + e.message);
     }
 
     if (username) {

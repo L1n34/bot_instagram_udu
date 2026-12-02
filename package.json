@@ -1,7 +1,7 @@
 {
   "name": "instagram-bot-udu",
   "productName": "Instagram Bot UDU",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Invio messaggi Instagram a follower o a chi ha gia' scritto in DM",
   "author": "Instagram Bot UDU",
   "main": "main.js",
