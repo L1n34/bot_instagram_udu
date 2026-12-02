@@ -1,0 +1,84 @@
+name: Build e release
+
+# Parte quando pubblichi un tag tipo v1.1.0 o beta-0.1.0, oppure a mano dal tab Actions.
+on:
+  push:
+    tags: ['v*', 'beta-*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install
+      - run: npx electron-builder --win portable --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.exe
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install
+      - name: Compila le due app Mac
+        run: npx electron-builder --mac dir --arm64 --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Firma locale e pacchetti zip
+        run: |
+          set -e
+          cd dist
+          for d in mac-arm64 mac mac-x64; do
+            if [ ! -d "$d" ]; then continue; fi
+            app=$(ls -d "$d"/*.app | head -1)
+            codesign --force --deep --sign - "$app"
+            codesign --verify --deep --strict "$app"
+            if [ "$d" = "mac-arm64" ]; then arch=arm64; else arch=x64; fi
+            ditto -c -k --sequesterRsrc --keepParent "$app" "Instagram-Bot-UDU-mac-$arch.zip"
+          done
+          ls -la *.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/*.zip
+
+  release:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: pacchetti
+      - name: Pubblica la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="${{ github.ref_name }}"
+          if [ "$TAG" = "main" ]; then
+            TAG="v$(node -p "require('./package.json').version")"
+          fi
+          PRERELEASE_FLAG=""
+          # beta-* oppure versione con -beta/-alpha/-rc nel package.json = pre-release su GitHub
+          if [[ "$TAG" == beta-* || "$TAG" == *-beta* || "$TAG" == *-alpha* || "$TAG" == *-rc* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          ls -la pacchetti/*/*
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" pacchetti/*/* --clobber
+          else
+            gh release create "$TAG" pacchetti/*/* --title "$TAG" --notes-file .github/release-notes.md $PRERELEASE_FLAG
+          fi

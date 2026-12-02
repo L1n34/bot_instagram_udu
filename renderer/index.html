@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'">
+  <title>Instagram Bot UDU</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo">&#128247;</span>
+      <div>
+        <h1>Instagram Bot UDU</h1>
+        <p>Invio a follower o a chi scrive in Direct</p>
+      </div>
+    </div>
+    <div class="top-dx">
+      <div id="statePill" class="pill pill-idle">In attesa</div>
+      <button id="helpBtn" class="aiuto" type="button" title="Aiuto e contatti">?</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <div class="col">
+    <!-- COLONNA SINISTRA: destinatari + messaggi -->
+    <section class="card" id="cardNumeri">
+      <h2><span class="step">1</span> Destinatari</h2>
+
+      <label class="lbl">A chi vuoi scrivere</label>
+      <div class="fonte" id="fonteRow">
+        <label class="fonte-opt" data-val="follower">
+          <input type="radio" name="fonte" value="follower" checked>
+          <div>
+            <div class="ft">Tutti i follower</div>
+            <div class="fd">Legge la lista dei follower del tuo profilo e scrive a ciascuno.</div>
+          </div>
+        </label>
+        <label class="fonte-opt" data-val="dm">
+          <input type="radio" name="fonte" value="dm">
+          <div>
+            <div class="ft">Solo chi mi ha gi&agrave; scritto in Direct</div>
+            <div class="fd">Legge le conversazioni Direct esistenti e scrive solo a quelle persone.</div>
+          </div>
+        </label>
+      </div>
+
+      <div class="row" style="margin-top:12px">
+        <select id="browserSel"></select>
+        <button id="pickBtn" class="btn ghost" type="button">Scegli&hellip;</button>
+        <button id="openBtn" class="btn primary" type="button">Apri browser</button>
+      </div>
+
+      <div class="chips" id="chipsRow">
+        <div class="chip" id="chipBrowser"><i></i>Browser</div>
+        <div class="chip" id="chipIg"><i></i>Instagram</div>
+      </div>
+      <p class="hint">Nel browser che si apre accedi a Instagram (solo la prima volta).</p>
+
+      <div class="row" style="margin-top:10px">
+        <button id="leggiBtn" class="btn ghost wide" type="button" disabled>Leggi lista destinatari</button>
+      </div>
+      <p class="hint" id="contaNumeri">Lista non ancora letta.</p>
+    </section>
+
+    <section class="card grow" id="cardMsg">
+      <h2><span class="step">2</span> Messaggi</h2>
+      <p class="hint">Se ne scrivi pi&ugrave; di uno, vengono alternati in ordine: 1, 2, 3, 1, 2&hellip;</p>
+
+      <div id="msgList"></div>
+      <div class="row2">
+        <button id="addMsg" class="btn ghost" type="button">+ Aggiungi messaggio</button>
+        <button id="expMsg" class="btn ghost" type="button">Esporta</button>
+        <button id="impMsg" class="btn ghost" type="button">Importa</button>
+      </div>
+    </section>
+    </div>
+
+    <div class="col">
+    <!-- COLONNA DESTRA: invio + registro -->
+    <section class="card" id="cardSend">
+      <h2><span class="step">3</span> Invio</h2>
+
+      <div id="statoInvio">
+        <div class="counters">
+          <div class="ctr"><span id="cTotal">0</span><label>Da inviare</label></div>
+          <div class="ctr ok"><span id="cSent">0</span><label>Inviati</label></div>
+          <div class="ctr err"><span id="cErr">0</span><label>Errori</label></div>
+          <div class="ctr dim"><span id="cGreen">0</span><label>Doppioni</label></div>
+          <div class="ctr dim"><span id="cDone">0</span><label>Gi&agrave; fatti</label></div>
+        </div>
+
+        <div class="bar"><div id="barFill"></div></div>
+        <div class="barlbl"><span id="barText">0 / 0</span><span id="rangeText"></span></div>
+        <div class="barlbl"><span id="etaText">Tempo stimato: &mdash;</span><span id="endText"></span></div>
+
+        <div class="now">
+          <div>
+            <label>In corso</label>
+            <div id="nowText" class="big">&mdash;</div>
+          </div>
+          <div class="right">
+            <label>Prossimo invio tra</label>
+            <div id="countdown" class="big mono">&mdash;</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="ritmoBlock">
+        <label class="lbl" for="scritturaSel">Come scrive il messaggio</label>
+        <select id="scritturaSel">
+          <option value="umano">Come una persona, carattere per carattere</option>
+          <option value="incolla">Incolla tutto insieme, piu&#39; veloce</option>
+        </select>
+        <p class="hint" id="scritturaHint">&mdash;</p>
+
+        <label class="lbl" for="pausaSlider">Ritmo di invio</label>
+        <div class="rowslider">
+          <input id="pausaSlider" class="slider" type="range" min="5" max="180" step="1" value="25">
+          <button id="pausaDefault" class="btn tiny ghost" type="button" title="Rimette il valore consigliato (25 s)">Default</button>
+        </div>
+        <p class="hint" id="pausaHint">&mdash;</p>
+      </div>
+
+      <div class="actions" id="sendActions">
+        <button id="startBtn" class="btn primary" type="button" disabled>Avvia invio</button>
+        <button id="testBtn" class="btn ghost" type="button" disabled>Prova con 1</button>
+        <button id="pauseBtn" class="btn warn" type="button" disabled>Pausa</button>
+        <button id="stopBtn" class="btn danger" type="button" disabled>Stop</button>
+      </div>
+      <p class="hint">Non usare mouse e tastiera nel browser mentre il bot lavora. &laquo;Pausa&raquo; si ferma dopo il messaggio in corso.</p>
+    </section>
+
+    <section class="card logcard grow" id="cardLog">
+      <div class="loghead">
+        <h2>Registro</h2>
+        <div>
+          <button id="clearLog" class="btn tiny ghost" type="button">Pulisci</button>
+          <button id="dataBtn" class="btn tiny ghost" type="button">Cartella dati</button>
+        </div>
+      </div>
+      <div id="log" class="log"></div>
+    </section>
+    </div>
+  </main>
+
+  <div id="updBox" class="modale" hidden>
+    <div class="modale-card">
+      <h3>&Egrave; disponibile una nuova versione</h3>
+      <p id="updTesto">&mdash;</p>
+      <pre id="updNote" hidden></pre>
+      <div class="modale-azioni">
+        <button id="updDopo" class="btn ghost" type="button">Pi&ugrave; tardi</button>
+        <button id="updVai" class="btn primary" type="button">Vai al download</button>
+      </div>
+    </div>
+  </div>
+  <div id="helpBox" class="modale" hidden>
+    <div class="modale-card">
+      <h3>Aiuto e contatti</h3>
+      <p>
+        Se il programma d&agrave; errore, si blocca o fa qualcosa di strano, scrivimi su Telegram:
+        mandami uno screen della finestra, cos&igrave; capisco subito dov'&egrave; il problema.
+      </p>
+      <p class="contatto">t.me/L1n34</p>
+      <div class="modale-azioni">
+        <button id="helpTutorial" class="btn ghost" type="button">Rivedi il tutorial</button>
+        <button id="helpChiudi" class="btn ghost" type="button">Chiudi</button>
+        <button id="helpVai" class="btn primary" type="button">Apri Telegram</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tutBox" class="tut" hidden>
+    <div id="tutHole" class="tut-hole"></div>
+    <div id="tutCard" class="tut-card">
+      <div class="tut-step" id="tutStep">1 / 1</div>
+      <h3 id="tutTitolo">&mdash;</h3>
+      <p id="tutTesto">&mdash;</p>
+      <div class="tut-azioni">
+        <button id="tutSalta" class="btn tiny ghost" type="button">Salta</button>
+        <span class="tut-spazio"></span>
+        <button id="tutIndietro" class="btn tiny ghost" type="button">Indietro</button>
+        <button id="tutAvanti" class="btn tiny primary" type="button">Avanti</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
