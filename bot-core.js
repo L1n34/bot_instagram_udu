@@ -34,17 +34,21 @@ class StopSignal extends Error {
 }
 
 // ---------- selettori Instagram ----------
-// Instagram non ha attributi semantici stabili come WhatsApp Web (niente data-icon):
-// ci si appoggia ad aria-label (piu' stabili) e a pattern di struttura, con piu' varianti
-// di lingua (IT/EN) perche' l'account puo' avere l'interfaccia in inglese.
+// Instagram non ha attributi semantici stabili come WhatsApp Web (niente data-icon) e buona
+// parte della UI (in particolare le righe della lista chat in Direct) non usa nemmeno <a href>
+// per i click, ma div con gestione React/JS e classi generate senza senso (tipo "x1lliihq").
+// Verificato live (dicembre 2026) che invece FUNZIONANO come selettori CSS stabili:
+// - i link nel dialog "Follower" del profilo (sono <a href="/username/" role="link"> veri)
+// - il composer dei messaggi (textarea o contenteditable)
+// Per tutto il resto (lista chat Direct, apertura di una chat esistente) non esiste un
+// selettore CSS affidabile: si procede per TESTO (vedi _raccogliDM / _apriChatPer), come farebbe
+// una persona che legge i nomi e ci clicca sopra.
 const SEL = {
   composer: 'textarea[placeholder], div[contenteditable="true"][aria-label], div[contenteditable="true"]',
   dialogAny: 'div[role="dialog"]',
   followersLink: 'a[href$="/followers/"], a[href*="/followers/?"]',
   followingLink: 'a[href$="/following/"], a[href*="/following/?"]',
-  dmNav: 'a[href="/direct/inbox/"], a[href^="/direct/inbox/"], svg[aria-label="Messenger"], svg[aria-label="Messaggi"]',
   newMessageBtn: '[aria-label="New message"], [aria-label="Nuovo messaggio"]',
-  threadLink: 'a[href^="/direct/t/"]',
   userRow: 'div[role="dialog"] a[role="link"][href^="/"]',
 };
 
@@ -300,36 +304,89 @@ class Bot {
   }
 
   // Chi ha gia' scritto in Direct: apre l'elenco chat e raccoglie i nomi delle conversazioni.
+  // Instagram non usa <a href> per le righe della lista chat (sono div con click gestito via
+  // JS/React, classi generate senza senso tipo "x1lliihq"): non esiste un selettore CSS stabile.
+  // Si procede quindi per TESTO, come farebbe una persona che legge i nomi in lista: si individua
+  // il blocco "Messaggi" e si leggono i nomi delle righe sotto, poi per aprire la chat si clicca
+  // sul testo del nome stesso (vedi _apriChatPer).
   async _raccogliDM() {
     const ig = this.ig;
     this.log('info', 'Apro Direct per leggere le conversazioni...');
     await ig.goto('https://www.instagram.com/direct/inbox/', { waitUntil: 'domcontentloaded', timeout: 15000 });
     await this.sleep(rnd(900, 1500));
 
-    const linkChat = SEL.threadLink;
-    const almenoUnaChat = await ig.locator(linkChat).first().isVisible({ timeout: 8000 }).catch(() => false);
-    if (!almenoUnaChat) throw new Error('non trovo nessuna conversazione in Direct (inbox vuota o struttura della pagina cambiata)');
+    // Il blocco "Messaggi" (intestazione sopra la lista chat) e' il punto di ancoraggio piu'
+    // stabile: da li' risalgo al contenitore che include tutte le righe sottostanti.
+    const haIntestazione = await ig.getByText(/^Messaggi$|^Messages$/).first().isVisible({ timeout: 8000 }).catch(() => false);
+    if (!haIntestazione) throw new Error('non trovo la lista delle conversazioni in Direct (struttura della pagina cambiata?)');
 
-    // risolve ogni volta il contenitore giusto da scrollare: il piu' piccolo div che contiene
-    // tutte le righe-chat trovate finora. Se non riesco a isolarlo scrollo la pagina intera.
+    // risolve ad ogni giro il contenitore dove scrollare e i nomi attualmente visibili nel DOM:
+    // Instagram virtualizza la lista (monta solo le righe a schermo), quindi ad ogni passo vanno
+    // sia estratti i nomi visibili sia individuato il contenitore scrollabile piu' vicino.
     const risolviScrollBox = async () => {
-      const candidati = ig.locator('div').filter({ has: ig.locator(linkChat) });
-      const n = await candidati.count().catch(() => 0);
-      if (n > 0) return candidati.last();
-      return ig.locator('body');
+      const intestazione = ig.getByText(/^Messaggi$|^Messages$/).first();
+      // risale di alcuni livelli dall'intestazione fino a un contenitore scrollabile (scrollHeight > clientHeight)
+      const handle = await intestazione.evaluateHandle((el) => {
+        let p = el;
+        for (let i = 0; i < 8 && p; i++) {
+          p = p.parentElement;
+          if (p && p.scrollHeight > p.clientHeight + 20) return p;
+        }
+        return el.closest('div[style], div');
+      }).catch(() => null);
+      return handle; // ElementHandle: supporta comunque .asElement().evaluate(...)
     };
 
-    const estrai = async () => ig.locator(linkChat).evaluateAll((els) =>
-      els.map((a) => {
-        const href = a.getAttribute('href') || '';
-        if (!href) return null;
-        const nome = (a.textContent || '').trim() || href;
-        return { username: href, ref: nome, href };
-      }).filter(Boolean)
-    ).catch(() => []);
+    const estrai = async () => {
+      // tutti i nodi di testo "foglia" nella zona sotto l'intestazione "Messaggi": si scartano
+      // le etichette di stato note (Attivo/a, Non letto, Online, ...) e si tengono solo i nomi.
+      return ig.evaluate(() => {
+        const ESCLUSI = new Set(['Attivo/a', 'Non letto', 'Active now', 'Unread', 'Invia messaggio', 'Send message']);
+        const intestazioni = [...document.querySelectorAll('*')].filter(
+          (e) => e.children.length === 0 && /^(Messaggi|Messages)$/.test(e.textContent.trim())
+        );
+        if (!intestazioni.length) return [];
+        let zona = intestazioni[0];
+        for (let i = 0; i < 6 && zona.parentElement; i++) zona = zona.parentElement;
+        const foglie = [...zona.querySelectorAll('*')].filter((e) => e.children.length === 0);
+        const nomi = [];
+        const visti = new Set();
+        for (const f of foglie) {
+          const t = (f.textContent || '').trim();
+          if (!t || t.length > 60 || ESCLUSI.has(t) || /^\d+\s*(nuov|new)/i.test(t)) continue;
+          if (visti.has(t)) continue;
+          visti.add(t);
+          nomi.push(t);
+        }
+        return nomi;
+      }).catch(() => []);
+    };
 
-    const risultato = await this._scrollRaccogli(risolviScrollBox, estrai);
-    return risultato;
+    const visti = new Map();
+    let stalli = 0;
+    let giri = 0;
+    while (stalli < this.cfg.maxScrollStalli && giri < 400) {
+      await this.gate();
+      giri++;
+      const nomi = await estrai();
+      let nuovi = 0;
+      for (const nome of nomi) {
+        if (!visti.has(nome)) { visti.set(nome, { username: nome, ref: nome }); nuovi++; }
+      }
+      if (nuovi === 0) stalli++; else stalli = 0;
+      if (giri === 1) this.log('info', `Primo giro: trovati ${nomi.length} nomi (${nuovi} nuovi).`);
+      try {
+        const box = await risolviScrollBox();
+        if (!box) throw new Error('contenitore lista non trovato');
+        await box.asElement().evaluate((el) => { el.scrollTop = el.scrollTop + el.clientHeight * 0.9; });
+      } catch (e) {
+        this.log('warn', 'Scroll interrotto: ' + e.message);
+        break;
+      }
+      await this.sleep(rnd(this.cfg.scrollPauseMinMs, this.cfg.scrollPauseMaxMs));
+    }
+    if (!visti.size) this.log('warn', `Lettura conclusa dopo ${giri} giri senza trovare nessuna conversazione: la struttura della pagina Direct potrebbe essere cambiata.`);
+    return [...visti.values()];
   }
 
   // Legge i destinatari in base alla fonte scelta: 'follower' oppure 'dm'.
@@ -355,7 +412,7 @@ class Bot {
       visti.add(item.username);
       const key = fonte + ':' + item.username;
       if (done.has(key)) { c.skippedDone++; return; }
-      todo.push({ ref: item.ref || item.username, number: item.username, key, href: item.href || null, fonte });
+      todo.push({ ref: item.ref || item.username, number: item.username, key, fonte });
     });
 
     this.log('info', `Trovati ${grezzi.length} (${fonte === 'dm' ? 'conversazioni' : 'follower'}): da inviare ${todo.length}, gia' fatti ${c.skippedDone}, doppioni ${c.skippedGreen}`);
@@ -412,12 +469,24 @@ class Bot {
     await this.sleep(rnd(250, 600));
   }
 
-  // Apre la chat Direct con l'utente indicato. Se href e' gia' noto (fonte 'dm') ci va
-  // direttamente; altrimenti (fonte 'follower') apre "Nuovo messaggio" e cerca lo username.
+  // Apre la chat Direct con il destinatario indicato.
+  // fonte 'dm': le righe della lista chat non hanno un link diretto (Instagram le gestisce via
+  // JS, non con <a href>), quindi si apre l'inbox e si clicca sul testo del nome, esattamente
+  // come farebbe una persona che scorre la lista e ci clicca sopra.
+  // fonte 'follower': si apre "Nuovo messaggio" e si cerca lo username (li' la ricerca restituisce
+  // righe con link reali, verificato).
   async _apriChatPer(target) {
     const ig = this.ig;
-    if (target.href) {
-      await ig.goto('https://www.instagram.com' + target.href, { waitUntil: 'domcontentloaded' });
+    if (target.fonte === 'dm') {
+      const haIntestazione = await ig.getByText(/^Messaggi$|^Messages$/).first().isVisible({ timeout: 4000 }).catch(() => false);
+      if (!haIntestazione) {
+        await ig.goto('https://www.instagram.com/direct/inbox/', { waitUntil: 'domcontentloaded', timeout: 15000 });
+        await this.sleep(rnd(700, 1200));
+      }
+      const riga = ig.getByText(target.number, { exact: true }).first();
+      const trovato = await riga.isVisible({ timeout: 5000 }).catch(() => false);
+      if (!trovato) throw new Error('conversazione non trovata in lista (nome cambiato o fuori dallo scroll corrente)');
+      await riga.click({ timeout: 4000 });
       const opened = await this.composerVisible(6000);
       if (!opened) throw new Error('chat non aperta (conversazione non trovata)');
       return;
