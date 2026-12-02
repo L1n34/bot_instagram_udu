@@ -1,5 +1,7 @@
-**Pre-release / beta** — primo giro, non ancora testato a fondo su Instagram reale. I selettori della pagina
-potrebbero non funzionare subito: se qualcosa si blocca, scrivimi su Telegram con uno screen del Registro.
+Corretto un bug che faceva trovare sempre 0 persone sia su "Tutti i follower" sia su "Chi mi ha
+scritto in Direct" (la funzione di lettura lista riceveva un valore sbagliato internamente e si
+interrompeva subito, senza un errore visibile). Aggiunti anche messaggi piu' precisi nel Registro
+se in futuro Instagram dovesse cambiare ancora la struttura della pagina.
 
 Scarica qui sotto, sotto **Assets**, il file per il tuo computer.
 

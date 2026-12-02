@@ -44,7 +44,7 @@ const SEL = {
   followingLink: 'a[href$="/following/"], a[href*="/following/?"]',
   dmNav: 'a[href="/direct/inbox/"], a[href^="/direct/inbox/"], svg[aria-label="Messenger"], svg[aria-label="Messaggi"]',
   newMessageBtn: '[aria-label="New message"], [aria-label="Nuovo messaggio"]',
-  threadRow: 'div[role="listitem"], a[href^="/direct/t/"]',
+  threadLink: 'a[href^="/direct/t/"]',
   userRow: 'div[role="dialog"] a[role="link"][href^="/"]',
 };
 
@@ -203,6 +203,8 @@ class Bot {
   // scrolla un contenitore con una lista (dialog follower, oppure inbox direct) raccogliendo
   // via via gli username/href incontrati, finche' lo scroll non produce piu' niente di nuovo
   // o viene raggiunto un limite di sicurezza.
+  // scrollLocator puo' essere un Locator oppure una funzione async che lo risolve al volo
+  // (utile quando il contenitore giusto si sa solo dopo il primo giro di estrazione).
   async _scrollRaccogli(scrollLocator, estraiFn, limite = 20000) {
     const visti = new Map(); // key -> {username, ref}
     let stalli = 0;
@@ -217,14 +219,18 @@ class Bot {
         if (!visti.has(item.username)) { visti.set(item.username, item); nuovi++; }
       }
       if (nuovi === 0) stalli++; else stalli = 0;
+      if (giri === 1) this.log('info', `Primo giro: trovati ${trovati.length} elementi (${nuovi} nuovi).`);
       try {
-        await scrollLocator.evaluate((el) => { el.scrollTop = el.scrollTop + el.clientHeight * 0.9; });
-      } catch {
+        const box = typeof scrollLocator === 'function' ? await scrollLocator() : scrollLocator;
+        await box.evaluate((el) => { el.scrollTop = el.scrollTop + el.clientHeight * 0.9; });
+      } catch (e) {
+        this.log('warn', 'Scroll interrotto: contenitore non trovato (' + e.message + ').');
         break; // il contenitore non esiste piu' (dialog chiuso, pagina cambiata)
       }
       await this.sleep(rnd(this.cfg.scrollPauseMinMs, this.cfg.scrollPauseMaxMs));
       if (giri > 400) break; // margine di sicurezza anti-loop
     }
+    if (!visti.size) this.log('warn', `Lettura conclusa dopo ${giri} giri senza trovare nessun elemento: i selettori potrebbero non corrispondere piu' alla pagina di Instagram.`);
     return [...visti.values()];
   }
 
@@ -232,23 +238,50 @@ class Bot {
   async _raccogliFollower() {
     const ig = this.ig;
     this.log('info', 'Apro il profilo per leggere i follower...');
-    await ig.goto('https://www.instagram.com/accounts/edit/', { waitUntil: 'domcontentloaded' }).catch(() => {});
-    // porto l'account direttamente sulla propria pagina profilo tramite il link "Profilo"
-    const profileLink = ig.locator('a[href^="/"][role="link"]').filter({ has: ig.locator('svg[aria-label="Profilo"], svg[aria-label="Profile"]') }).first();
+
+    // La pagina "Modifica profilo" espone sempre lo username dell'account loggato nell'URL
+    // dopo il redirect: da li' costruisco il link diretto al profilo, piu' affidabile di un click
+    // su un'icona che cambia aria-label/posizione tra una versione e l'altra di Instagram.
+    let username = '';
     try {
-      await profileLink.click({ timeout: 4000 });
-    } catch {
-      // fallback: molte UI espongono anche un link diretto nella nav in basso/laterale
-      await ig.locator('svg[aria-label="Profilo"], svg[aria-label="Profile"]').first().click({ timeout: 4000 }).catch(() => {});
+      await ig.goto('https://www.instagram.com/accounts/edit/', { waitUntil: 'domcontentloaded', timeout: 15000 });
+      await this.sleep(rnd(700, 1200));
+      username = await ig.locator('input[name="username"]').first().inputValue({ timeout: 4000 }).catch(() => '');
+    } catch (e) {
+      this.log('warn', 'Non sono riuscito ad aprire "Modifica profilo": ' + e.message);
+    }
+
+    if (username) {
+      await ig.goto(`https://www.instagram.com/${username}/`, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    } else {
+      // fallback: clic sull'icona Profilo nella nav
+      const profileLink = ig.locator('a[href^="/"][role="link"]').filter({ has: ig.locator('svg[aria-label="Profilo"], svg[aria-label="Profile"]') }).first();
+      try {
+        await profileLink.click({ timeout: 4000 });
+      } catch {
+        await ig.locator('svg[aria-label="Profilo"], svg[aria-label="Profile"]').first().click({ timeout: 4000 }).catch(() => {});
+      }
     }
     await this.sleep(rnd(900, 1500));
 
     const followersLink = ig.locator(SEL.followersLink).first();
+    const linkVisibile = await followersLink.isVisible({ timeout: 6000 }).catch(() => false);
+    if (!linkVisibile) throw new Error('non trovo il link "Follower" nella pagina profilo (struttura della pagina cambiata?)');
     await followersLink.click({ timeout: 8000 });
     await this.sleep(rnd(700, 1300));
 
+    const dialogVisibile = await ig.locator(SEL.dialogAny).last().isVisible({ timeout: 4000 }).catch(() => false);
+    if (!dialogVisibile) throw new Error('la finestra "Follower" non si e\' aperta (pagina profilo non trovata o struttura cambiata)');
     const dialog = ig.locator(SEL.dialogAny).last();
-    const scrollBox = dialog.locator('div').filter({ has: ig.locator(SEL.userRow) }).last();
+
+    // risolve ogni volta il contenitore su cui scrollare: il div con piu' righe utente dentro al dialog,
+    // altrimenti il dialog stesso (Instagram a volte mette lo scroll direttamente li').
+    const risolviScrollBox = async () => {
+      const candidati = dialog.locator('div').filter({ has: ig.locator(SEL.userRow) });
+      const n = await candidati.count().catch(() => 0);
+      if (n > 0) return candidati.last();
+      return dialog;
+    };
 
     const estrai = async () => dialog.locator(SEL.userRow).evaluateAll((els) =>
       els.map((a) => {
@@ -259,9 +292,9 @@ class Bot {
         if (['explore', 'direct', 'reels', 'accounts'].includes(username)) return null;
         return { username, ref: '@' + username };
       }).filter(Boolean)
-    );
+    ).catch(() => []);
 
-    const risultato = await this._scrollRaccogli(scrollBox.first().count().then(() => scrollBox.first()).catch(() => dialog), estrai);
+    const risultato = await this._scrollRaccogli(risolviScrollBox, estrai);
     try { await ig.keyboard.press('Escape'); } catch {}
     return risultato;
   }
@@ -270,22 +303,32 @@ class Bot {
   async _raccogliDM() {
     const ig = this.ig;
     this.log('info', 'Apro Direct per leggere le conversazioni...');
-    await ig.goto('https://www.instagram.com/direct/inbox/', { waitUntil: 'domcontentloaded' });
+    await ig.goto('https://www.instagram.com/direct/inbox/', { waitUntil: 'domcontentloaded', timeout: 15000 });
     await this.sleep(rnd(900, 1500));
 
-    const lista = ig.locator('div[role="list"], div').filter({ has: ig.locator('a[href^="/direct/t/"]') }).first();
+    const linkChat = SEL.threadLink;
+    const almenoUnaChat = await ig.locator(linkChat).first().isVisible({ timeout: 8000 }).catch(() => false);
+    if (!almenoUnaChat) throw new Error('non trovo nessuna conversazione in Direct (inbox vuota o struttura della pagina cambiata)');
 
-    const estrai = async () => lista.locator('a[href^="/direct/t/"]').evaluateAll((els) =>
+    // risolve ogni volta il contenitore giusto da scrollare: il piu' piccolo div che contiene
+    // tutte le righe-chat trovate finora. Se non riesco a isolarlo scrollo la pagina intera.
+    const risolviScrollBox = async () => {
+      const candidati = ig.locator('div').filter({ has: ig.locator(linkChat) });
+      const n = await candidati.count().catch(() => 0);
+      if (n > 0) return candidati.last();
+      return ig.locator('body');
+    };
+
+    const estrai = async () => ig.locator(linkChat).evaluateAll((els) =>
       els.map((a) => {
         const href = a.getAttribute('href') || '';
-        const titoloEl = a.querySelector('span, div');
-        const nome = (titoloEl && titoloEl.textContent ? titoloEl.textContent.trim() : '') || href;
-        if (!nome) return null;
+        if (!href) return null;
+        const nome = (a.textContent || '').trim() || href;
         return { username: href, ref: nome, href };
       }).filter(Boolean)
-    );
+    ).catch(() => []);
 
-    const risultato = await this._scrollRaccogli(lista, estrai);
+    const risultato = await this._scrollRaccogli(risolviScrollBox, estrai);
     return risultato;
   }
 
