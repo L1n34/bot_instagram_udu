@@ -1,11 +1,13 @@
-Corretto un altro bug trovato verificando dal vivo: "Tutti i follower" si bloccava sulla pagina
-"Modifica profilo" invece di proseguire sul profilo vero e proprio. Instagram ha cambiato quella
-pagina e non espone più lo username come prima; ora viene letto da un punto più affidabile (il
-link al proprio profilo sempre visibile in alto a sinistra).
+Corretto il bug per cui entrambe le fonti ("Tutti i follower" e "Chi mi ha scritto in Direct")
+trovavano 0 destinatari dopo la 1.1.2. Verificando dal vivo e' emerso che il punto di ancoraggio
+usato per leggere la lista chat di Direct ("Messaggi") trovava per primo il titolo nascosto della
+pagina del browser invece dell'intestazione vera visibile, quindi la lettura partiva dal punto
+sbagliato della pagina. Ora la lettura si basa sulle singole righe cliccabili della lista chat
+(piu' stabile) e scarta correttamente le voci di navigazione (es. "Nuovo messaggio") e le
+intestazioni di sezione.
 
-Include anche il fix della 1.1.1: "Chi mi ha scritto in Direct" trovava sempre 0 conversazioni
-perché le righe della lista chat non usano link cliccabili normali. Ora la lettura legge i nomi
-mostrati a schermo e apre la chat cliccando sul nome, come farebbe una persona.
+Include anche i fix precedenti: lettura follower che si bloccava su "Modifica profilo" (1.1.2) e
+lettura Direct che non trovava le conversazioni per via dei link non standard (1.1.1).
 
 Scarica qui sotto, sotto **Assets**, il file per il tuo computer.
 

@@ -322,47 +322,56 @@ class Bot {
     await ig.goto('https://www.instagram.com/direct/inbox/', { waitUntil: 'domcontentloaded', timeout: 15000 });
     await this.sleep(rnd(900, 1500));
 
-    // Il blocco "Messaggi" (intestazione sopra la lista chat) e' il punto di ancoraggio piu'
-    // stabile: da li' risalgo al contenitore che include tutte le righe sottostanti.
-    const haIntestazione = await ig.getByText(/^Messaggi$|^Messages$/).first().isVisible({ timeout: 8000 }).catch(() => false);
+    // Il blocco "Messaggi" (intestazione H1 sopra la lista chat) e' il punto di ancoraggio piu'
+    // stabile per VERIFICARE di essere sulla pagina giusta.
+    // NB: il testo "Messaggi" compare anche nel <title> della pagina (invisibile, nell'<head>):
+    // va escluso esplicitamente (si usa <h1>), altrimenti e' il primo match e si rischia di
+    // lavorare nel punto sbagliato dell'albero (verificato dal vivo, dicembre 2026).
+    const haIntestazione = await ig.locator('h1').filter({ hasText: /^Messaggi$|^Messages$/ }).first().isVisible({ timeout: 8000 }).catch(() => false);
     if (!haIntestazione) throw new Error('non trovo la lista delle conversazioni in Direct (struttura della pagina cambiata?)');
 
-    // risolve ad ogni giro il contenitore dove scrollare e i nomi attualmente visibili nel DOM:
-    // Instagram virtualizza la lista (monta solo le righe a schermo), quindi ad ogni passo vanno
-    // sia estratti i nomi visibili sia individuato il contenitore scrollabile piu' vicino.
+    // Ogni riga della lista chat e' un div[role="button"][tabindex="0"] (verificato dal vivo,
+    // dicembre 2026): e' il selettore piu' stabile trovato finora, molto piu' affidabile che
+    // risalire per livelli dall'intestazione "Messaggi" (fragile: il numero di livelli cambia
+    // facilmente col minimo ridisegno di Instagram). Dentro ogni riga il NOME e' sempre il primo
+    // nodo di testo "foglia": il resto (anteprima ultimo messaggio, timestamp, stato) viene dopo,
+    // tutto concatenato senza spazi nello stesso elemento padre.
     const risolviScrollBox = async () => {
-      const intestazione = ig.getByText(/^Messaggi$|^Messages$/).first();
-      // risale di alcuni livelli dall'intestazione fino a un contenitore scrollabile (scrollHeight > clientHeight)
-      const handle = await intestazione.evaluateHandle((el) => {
+      // contenitore scrollabile: risale dalla prima riga-chat trovata fino a un antenato con overflow.
+      const handle = await ig.locator('div[role="button"][tabindex="0"]').last().evaluateHandle((el) => {
         let p = el;
-        for (let i = 0; i < 8 && p; i++) {
+        for (let i = 0; i < 10 && p; i++) {
           p = p.parentElement;
           if (p && p.scrollHeight > p.clientHeight + 20) return p;
         }
-        return el.closest('div[style], div');
+        return el.parentElement;
       }).catch(() => null);
       return handle; // ElementHandle: supporta comunque .asElement().evaluate(...)
     };
 
     const estrai = async () => {
-      // tutti i nodi di testo "foglia" nella zona sotto l'intestazione "Messaggi": si scartano
-      // le etichette di stato note (Attivo/a, Non letto, Online, ...) e si tengono solo i nomi.
+      // righe di navigazione fisse che compaiono anch'esse come div[role="button"] ma non sono
+      // chat (sempre in cima alla lista, prima di quelle vere): si scartano per testo esatto/noto,
+      // oltre al proprio username (riga "vai al tuo profilo", sempre la prima della lista).
       return ig.evaluate(() => {
-        const ESCLUSI = new Set(['Attivo/a', 'Non letto', 'Active now', 'Unread', 'Invia messaggio', 'Send message']);
-        const intestazioni = [...document.querySelectorAll('*')].filter(
-          (e) => e.children.length === 0 && /^(Messaggi|Messages)$/.test(e.textContent.trim())
-        );
-        if (!intestazioni.length) return [];
-        let zona = intestazioni[0];
-        for (let i = 0; i < 6 && zona.parentElement; i++) zona = zona.parentElement;
-        const foglie = [...zona.querySelectorAll('*')].filter((e) => e.children.length === 0);
+        const NAV_ESCLUSA = new Set(['Nuovo messaggio', 'New message', 'Condividi una canzone…', 'Share a song…']);
+        const ROTTE_SISTEMA = new Set(['/explore/', '/reels/', '/direct/']);
+        // il link al proprio profilo e' un a[role="link"] con href tipo "/username/": si esclude
+        // esplicitamente la home ("/") e le rotte di sistema, altrimenti il primo link trovato
+        // (spesso il logo/home) viene scambiato per il proprio username (verificato dal vivo).
+        const linkProfilo = [...document.querySelectorAll('a[role="link"]')].find((a) => {
+          const h = a.getAttribute('href');
+          return h && /^\/[^/]+\/?$/.test(h) && !ROTTE_SISTEMA.has(h);
+        });
+        const mioUsername = linkProfilo ? linkProfilo.getAttribute('href').replace(/\//g, '') : '';
+        const righe = [...document.querySelectorAll('div[role="button"][tabindex="0"]')];
         const nomi = [];
-        const visti = new Set();
-        for (const f of foglie) {
-          const t = (f.textContent || '').trim();
-          if (!t || t.length > 60 || ESCLUSI.has(t) || /^\d+\s*(nuov|new)/i.test(t)) continue;
-          if (visti.has(t)) continue;
-          visti.add(t);
+        for (const r of righe) {
+          const primaFoglia = [...r.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent.trim());
+          const t = primaFoglia ? primaFoglia.textContent.trim() : '';
+          if (!t || t.length > 60) continue;
+          if (NAV_ESCLUSA.has(t) || t === mioUsername) continue;
+          if (/^Persone\b/i.test(t) || /^People\b/i.test(t)) continue; // intestazione di sezione ("Persone che stanno su...")
           nomi.push(t);
         }
         return nomi;
@@ -485,7 +494,7 @@ class Bot {
   async _apriChatPer(target) {
     const ig = this.ig;
     if (target.fonte === 'dm') {
-      const haIntestazione = await ig.getByText(/^Messaggi$|^Messages$/).first().isVisible({ timeout: 4000 }).catch(() => false);
+      const haIntestazione = await ig.locator('h1').filter({ hasText: /^Messaggi$|^Messages$/ }).first().isVisible({ timeout: 4000 }).catch(() => false);
       if (!haIntestazione) {
         await ig.goto('https://www.instagram.com/direct/inbox/', { waitUntil: 'domcontentloaded', timeout: 15000 });
         await this.sleep(rnd(700, 1200));
