@@ -1,13 +1,18 @@
-Corretto il bug per cui entrambe le fonti ("Tutti i follower" e "Chi mi ha scritto in Direct")
-trovavano 0 destinatari dopo la 1.1.2. Verificando dal vivo e' emerso che il punto di ancoraggio
-usato per leggere la lista chat di Direct ("Messaggi") trovava per primo il titolo nascosto della
-pagina del browser invece dell'intestazione vera visibile, quindi la lettura partiva dal punto
-sbagliato della pagina. Ora la lettura si basa sulle singole righe cliccabili della lista chat
-(piu' stabile) e scarta correttamente le voci di navigazione (es. "Nuovo messaggio") e le
-intestazioni di sezione.
+Corretto il bug per cui "Tutti i follower" trovava sempre 0 destinatari: il link "N follower"
+nella pagina profilo non ha piu' un indirizzo (href) utilizzabile (Instagram l'ha reso un bottone
+gestito via JavaScript, con href="#"), quindi va trovato leggendo il suo testo invece che il link.
+Verificato dal vivo: ora il dialog "Follower" si apre correttamente e la lista si legge come
+prima.
 
-Include anche i fix precedenti: lettura follower che si bloccava su "Modifica profilo" (1.1.2) e
-lettura Direct che non trovava le conversazioni per via dei link non standard (1.1.1).
+Include anche il fix della 1.2.0 per "Chi mi ha scritto in Direct" (0 destinatari): l'ancoraggio
+usato per trovare la lista chat individuava per primo il titolo nascosto della pagina del browser
+invece dell'intestazione vera visibile. Ora la lettura si basa sulle singole righe cliccabili
+della lista (piu' stabile) e scarta correttamente le voci di navigazione.
+
+Nota: se hai piu' schede di Instagram aperte nello stesso browser quando premi "Leggi lista
+destinatari", usa quella su cui hai effettivamente navigato poco prima (chiudi le altre schede
+Instagram se non sei sicuro): una scheda rimasta inattiva in background puo' rispondere troppo
+lentamente e far fallire la lettura.
 
 Scarica qui sotto, sotto **Assets**, il file per il tuo computer.
 

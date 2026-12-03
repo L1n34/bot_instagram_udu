@@ -46,11 +46,13 @@ class StopSignal extends Error {
 const SEL = {
   composer: 'textarea[placeholder], div[contenteditable="true"][aria-label], div[contenteditable="true"]',
   dialogAny: 'div[role="dialog"]',
-  followersLink: 'a[href$="/followers/"], a[href*="/followers/?"]',
-  followingLink: 'a[href$="/following/"], a[href*="/following/?"]',
   newMessageBtn: '[aria-label="New message"], [aria-label="Nuovo messaggio"]',
   userRow: 'div[role="dialog"] a[role="link"][href^="/"]',
 };
+// Il link "N follower" nella pagina profilo NON ha piu' un href utile (e' diventato "#", gestito
+// via click JS/React, come gran parte della UI di Instagram): va individuato per TESTO (numero
+// seguito da "follower"/"followers"), non per href. Verificato dal vivo, dicembre 2026.
+const RE_FOLLOWER_LINK = /\d[\d.,\s]*\s*(follower|followers)\b/i;
 
 function decodeEntities(s) {
   return s
@@ -275,7 +277,7 @@ class Bot {
     }
     await this.sleep(rnd(900, 1500));
 
-    const followersLink = ig.locator(SEL.followersLink).first();
+    const followersLink = ig.locator('a').filter({ hasText: RE_FOLLOWER_LINK }).first();
     const linkVisibile = await followersLink.isVisible({ timeout: 6000 }).catch(() => false);
     if (!linkVisibile) throw new Error('non trovo il link "Follower" nella pagina profilo (struttura della pagina cambiata?)');
     await followersLink.click({ timeout: 8000 });
