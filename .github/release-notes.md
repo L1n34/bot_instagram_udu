@@ -1,8 +1,12 @@
-Corretto il bug per cui "Tutti i follower" trovava sempre 0 destinatari: il link "N follower"
-nella pagina profilo non ha piu' un indirizzo (href) utilizzabile (Instagram l'ha reso un bottone
-gestito via JavaScript, con href="#"), quindi va trovato leggendo il suo testo invece che il link.
-Verificato dal vivo: ora il dialog "Follower" si apre correttamente e la lista si legge come
-prima.
+Corretto un altro bug trovato verificando dal vivo su "Tutti i follower": dopo il fix della 1.3.0
+il link "N follower" veniva trovato correttamente, ma il click automatico non apriva piu' il
+dialog (il link e' gestito via React e il click "fisico" simulato da Playwright, con tanto di
+movimento del mouse, non veniva intercettato correttamente). Ora si usa il click nativo del
+browser invocato direttamente sull'elemento, che funziona in modo affidabile.
+
+Include anche il fix della 1.3.0: il link "N follower" non ha piu' un indirizzo (href) utilizzabile
+(Instagram l'ha reso un bottone gestito via JavaScript, con href="#"), quindi va trovato leggendo
+il suo testo invece che il link.
 
 Include anche il fix della 1.2.0 per "Chi mi ha scritto in Direct" (0 destinatari): l'ancoraggio
 usato per trovare la lista chat individuava per primo il titolo nascosto della pagina del browser

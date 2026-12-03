@@ -280,7 +280,11 @@ class Bot {
     const followersLink = ig.locator('a').filter({ hasText: RE_FOLLOWER_LINK }).first();
     const linkVisibile = await followersLink.isVisible({ timeout: 6000 }).catch(() => false);
     if (!linkVisibile) throw new Error('non trovo il link "Follower" nella pagina profilo (struttura della pagina cambiata?)');
-    await followersLink.click({ timeout: 8000 });
+    // Il link e' un <a href="#"> con il click gestito via React: il click "fisico" standard di
+    // Playwright (simula mouse reale + attende eventuali navigazioni) non apre il dialog, mentre
+    // il metodo .click() nativo del DOM invocato direttamente sull'elemento si' (verificato dal
+    // vivo, dicembre 2026). Si usa quindi evaluate() invece del click standard.
+    await followersLink.evaluate((el) => el.click());
     await this.sleep(rnd(700, 1300));
 
     const dialogVisibile = await ig.locator(SEL.dialogAny).last().isVisible({ timeout: 4000 }).catch(() => false);
